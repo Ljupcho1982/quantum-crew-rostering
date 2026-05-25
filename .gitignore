@@ -16,6 +16,9 @@ appsettings.Development.json
 appsettings.*.local.json
 secrets.json
 **/UserSecrets/
+.env
+**/.env
+!**/.env.example
 
 ## OS junk
 .DS_Store
@@ -27,6 +30,23 @@ logs/
 
 ## Docker volumes
 pgdata/
+
+## Local SQLite dev database (auto-created on first run)
+app.db
+app.db-shm
+app.db-wal
+*.db
+*.db-shm
+*.db-wal
+
+## Claude Code working directory
+.claude/
+
+## Python
+__pycache__/
+*.pyc
+.venv/
+venv/
 
 ## Local docs that don't belong in the deployed image
 # (leave the project's design docs in place; ignore generated summaries if any)

@@ -1,0 +1,135 @@
+@page "/rostering/crew"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using blazor_project.Data
+@using blazor_project.Models.Domain
+@using Microsoft.EntityFrameworkCore
+@inject ApplicationDbContext Db
+
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col-md-8"><h1 class="h2">Crew</h1></div>
+        <div class="col-md-4 text-end">
+            <button class="btn btn-secondary me-2" @onclick="SeedDemo">Seed demo data</button>
+            <button class="btn btn-primary" @onclick="ShowNew">+ Add crew member</button>
+        </div>
+    </div>
+
+    @if (_showForm)
+    {
+        <div class="card mb-4">
+            <div class="card-body">
+                <h5>@(_editing?.CrewMemberId > 0 ? "Edit" : "New") crew member</h5>
+                <EditForm Model="_editing" OnValidSubmit="Save" FormName="crew-form">
+                    <div class="row g-2">
+                        <div class="col"><label>Code</label><InputText class="form-control" @bind-Value="_editing!.EmployeeCode" /></div>
+                        <div class="col"><label>First</label><InputText class="form-control" @bind-Value="_editing.FirstName" /></div>
+                        <div class="col"><label>Last</label><InputText class="form-control" @bind-Value="_editing.LastName" /></div>
+                        <div class="col">
+                            <label>Role</label>
+                            <InputSelect class="form-select" @bind-Value="_editing.Role">
+                                <option>Captain</option><option>FirstOfficer</option><option>FlightAttendant</option>
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <div class="row g-2 mt-2">
+                        <div class="col"><label>Home base</label><InputText class="form-control" @bind-Value="_editing.HomeBase" /></div>
+                        <div class="col"><label>Hourly rate</label><InputNumber class="form-control" @bind-Value="_editing.HourlyRate" /></div>
+                        <div class="col"><label>OT multiplier</label><InputNumber class="form-control" @bind-Value="_editing.OvertimeMultiplier" /></div>
+                        <div class="col"><label>Max hrs/week</label><InputNumber class="form-control" @bind-Value="_editing.MaxDutyHoursPerWeek" /></div>
+                    </div>
+                    <div class="mt-3">
+                        <button type="submit" class="btn btn-primary">Save</button>
+                        <button type="button" class="btn btn-link" @onclick="Cancel">Cancel</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Code</th><th>Name</th><th>Role</th><th>Base</th><th>Rate</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var c in _crew)
+                {
+                    <tr>
+                        <td>@c.EmployeeCode</td>
+                        <td>@c.FullName</td>
+                        <td>@c.Role</td>
+                        <td>@c.HomeBase</td>
+                        <td>$@c.HourlyRate/hr</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(c)">Edit</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => Delete(c)">Delete</button>
+                        </td>
+                    </tr>
+                }
+                @if (_crew.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-muted text-center py-4">No crew yet. Use "Seed demo data" to populate.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<CrewMember> _crew = new();
+    private CrewMember? _editing;
+    private bool _showForm;
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Reload() =>
+        _crew = await Db.CrewMembers.Where(c => !c.IsDeleted).OrderBy(c => c.LastName).ToListAsync();
+
+    private void ShowNew()
+    {
+        _editing = new CrewMember { Role = "FlightAttendant", HourlyRate = 60m, OvertimeMultiplier = 1.5m, MaxDutyHoursPerWeek = 40 };
+        _showForm = true;
+    }
+
+    private void Edit(CrewMember c) { _editing = c; _showForm = true; }
+    private void Cancel() { _editing = null; _showForm = false; }
+
+    private async Task Save()
+    {
+        if (_editing is null) return;
+        if (_editing.CrewMemberId == 0) Db.CrewMembers.Add(_editing);
+        await Db.SaveChangesAsync();
+        _showForm = false; _editing = null;
+        await Reload();
+    }
+
+    private async Task Delete(CrewMember c) { c.IsDeleted = true; await Db.SaveChangesAsync(); await Reload(); }
+
+    private async Task SeedDemo()
+    {
+        var firsts = new[] { "Alex", "Sam", "Jordan", "Casey", "Riley", "Morgan", "Taylor", "Jamie", "Drew", "Avery" };
+        var lasts = new[] { "Smith", "Johnson", "Lee", "Garcia", "Patel", "Kim", "Brown", "Davis", "Lopez", "Chen" };
+        var roles = new[] { "Captain", "FirstOfficer", "FlightAttendant", "FlightAttendant", "FlightAttendant" };
+        var bases = new[] { "JFK", "LAX", "ORD", "DFW", "ATL", "SEA" };
+        var rng = new Random(7);
+
+        var batch = new List<CrewMember>();
+        for (int i = 0; i < 80; i++)
+        {
+            var role = roles[rng.Next(roles.Length)];
+            batch.Add(new CrewMember
+            {
+                EmployeeCode = $"E{1000 + i}",
+                FirstName = firsts[rng.Next(firsts.Length)],
+                LastName = lasts[rng.Next(lasts.Length)],
+                Role = role,
+                HomeBase = bases[rng.Next(bases.Length)],
+                HourlyRate = role == "Captain" ? 180m : role == "FirstOfficer" ? 120m : 55m,
+                OvertimeMultiplier = 1.5m,
+                MaxDutyHoursPerWeek = 40,
+            });
+        }
+        Db.CrewMembers.AddRange(batch);
+        await Db.SaveChangesAsync();
+        await Reload();
+    }
+}

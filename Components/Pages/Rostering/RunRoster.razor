@@ -1,0 +1,158 @@
+@page "/rostering"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using blazor_project.Models.Domain
+@using blazor_project.Services.Rostering
+@inject IQuantumRosterService Roster
+@inject QuantumRosterClient Client
+@inject NavigationManager Nav
+
+<div class="container-fluid">
+    <h1 class="h2 mb-3">Quantum crew rostering</h1>
+
+    <div class="alert alert-info">
+        <strong>Hybrid solver:</strong> a classical greedy pass produces a feasible baseline,
+        then QAOA refines high-conflict clusters on either a local simulator or IBM Quantum hardware.
+        Cluster size × candidate crew determines qubit count — keep it under ~100 qubits for real devices.
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h5>Run configuration</h5>
+            <div class="row g-2">
+                <div class="col-md-3">
+                    <label>Period start (UTC)</label>
+                    <input type="datetime-local" class="form-control" @bind="_periodStart" />
+                </div>
+                <div class="col-md-3">
+                    <label>Period end (UTC)</label>
+                    <input type="datetime-local" class="form-control" @bind="_periodEnd" />
+                </div>
+                <div class="col-md-2">
+                    <label>Backend mode</label>
+                    <select class="form-select" @bind="_mode">
+                        <option value="simulator">Local simulator</option>
+                        <option value="ibm">IBM Quantum</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label>IBM device (optional)</label>
+                    <input class="form-control" @bind="_backend" placeholder="ibm_brisbane" />
+                </div>
+                <div class="col-md-1">
+                    <label>QAOA reps</label>
+                    <input type="number" class="form-control" @bind="_reps" min="1" max="6" />
+                </div>
+                <div class="col-md-1">
+                    <label>Cluster</label>
+                    <input type="number" class="form-control" @bind="_cluster" min="4" max="20" />
+                </div>
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Run" disabled="@_running">
+                    @if (_running) { <span class="spinner-border spinner-border-sm me-2"></span> }
+                    Run roster
+                </button>
+                @if (_health is not null)
+                {
+                    <span class="ms-3 text-muted">
+                        Solver: @_health.Status · IBM token: @(_health.IbmTokenPresent ? "set" : "missing") · default mode: @_health.DefaultMode
+                    </span>
+                }
+            </div>
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="alert alert-danger mt-3">@_error</div>
+            }
+        </div>
+    </div>
+
+    <h4>Recent runs</h4>
+    <table class="table">
+        <thead><tr><th>When</th><th>Period</th><th>Backend</th><th>Status</th><th>Total cost</th><th>Δ vs classical</th><th>Clusters</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var r in _recent)
+            {
+                <tr>
+                    <td>@r.CreatedUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                    <td>@r.PeriodStartUtc.ToString("MM-dd") → @r.PeriodEndUtc.ToString("MM-dd")</td>
+                    <td>@r.Backend</td>
+                    <td>
+                        <span class="badge bg-@StatusColor(r.Status)">@r.Status</span>
+                    </td>
+                    <td>@(r.TotalCost is null ? "-" : $"${r.TotalCost:N2}")</td>
+                    <td>
+                        @if (r.TotalCost is not null && r.ClassicalBaselineCost is not null)
+                        {
+                            var delta = r.ClassicalBaselineCost.Value - r.TotalCost.Value;
+                            var cls = delta > 0 ? "text-success" : delta < 0 ? "text-danger" : "text-muted";
+                            <span class="@cls">@delta.ToString("+$0.00;-$0.00;$0")</span>
+                        }
+                        else { <span>-</span> }
+                    </td>
+                    <td>@(r.QuantumClustersSolved ?? 0)</td>
+                    <td><a class="btn btn-sm btn-outline-primary" href="/rostering/runs/@r.RosterRunId">View</a></td>
+                </tr>
+            }
+            @if (_recent.Count == 0)
+            {
+                <tr><td colspan="8" class="text-muted text-center py-4">No runs yet.</td></tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private DateTime _periodStart = DateTime.UtcNow.Date.AddDays(1);
+    private DateTime _periodEnd = DateTime.UtcNow.Date.AddDays(8);
+    private string _mode = "simulator";
+    private string? _backend;
+    private int _reps = 2;
+    private int _cluster = 10;
+
+    private bool _running;
+    private string? _error;
+    private SolverHealth? _health;
+    private List<RosterRun> _recent = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _health = await Client.GetHealthAsync();
+        _recent = await Roster.ListAsync();
+    }
+
+    private async Task Run()
+    {
+        _running = true;
+        _error = null;
+        try
+        {
+            var run = await Roster.RunAsync(_periodStart, _periodEnd, _mode, string.IsNullOrWhiteSpace(_backend) ? null : _backend, _reps, _cluster);
+            if (run.Status == "Failed")
+            {
+                _error = run.ErrorMessage ?? "Run failed";
+                _recent = await Roster.ListAsync();
+            }
+            else
+            {
+                Nav.NavigateTo($"/rostering/runs/{run.RosterRunId}");
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _running = false;
+        }
+    }
+
+    private static string StatusColor(string s) => s switch
+    {
+        "Completed" => "success",
+        "Running" => "primary",
+        "Failed" => "danger",
+        _ => "secondary",
+    };
+}

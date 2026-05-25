@@ -1,0 +1,93 @@
+@page "/rostering/runs/{Id:int}"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using blazor_project.Models.Domain
+@using blazor_project.Services.Rostering
+@inject IQuantumRosterService Roster
+
+<div class="container-fluid">
+    <a href="/rostering" class="text-decoration-none">← Back</a>
+    <h1 class="h2 mt-2">Roster run #@Id</h1>
+
+    @if (_run is null)
+    {
+        <p class="text-muted">Loading…</p>
+    }
+    else
+    {
+        <div class="row mb-4">
+            <div class="col-md-3"><div class="card"><div class="card-body">
+                <div class="text-muted small">Backend</div>
+                <div class="h5">@_run.Backend</div>
+            </div></div></div>
+            <div class="col-md-3"><div class="card"><div class="card-body">
+                <div class="text-muted small">Total cost</div>
+                <div class="h5">@(_run.TotalCost is null ? "-" : $"${_run.TotalCost:N2}")</div>
+            </div></div></div>
+            <div class="col-md-3"><div class="card"><div class="card-body">
+                <div class="text-muted small">Classical baseline</div>
+                <div class="h5">@(_run.ClassicalBaselineCost is null ? "-" : $"${_run.ClassicalBaselineCost:N2}")</div>
+            </div></div></div>
+            <div class="col-md-3"><div class="card"><div class="card-body">
+                <div class="text-muted small">Quantum clusters solved</div>
+                <div class="h5">@(_run.QuantumClustersSolved ?? 0)</div>
+            </div></div></div>
+        </div>
+
+        @if (_run.TotalCost is not null && _run.ClassicalBaselineCost is not null)
+        {
+            var delta = _run.ClassicalBaselineCost.Value - _run.TotalCost.Value;
+            var pct = _run.ClassicalBaselineCost.Value > 0 ? delta / _run.ClassicalBaselineCost.Value * 100 : 0;
+            <div class="alert @(delta > 0 ? "alert-success" : "alert-secondary")">
+                Hybrid solution is <strong>@delta.ToString("+$0.00;-$0.00;$0")</strong> (@pct.ToString("+0.00;-0.00;0")%) vs the pure classical baseline.
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(_run.ErrorMessage))
+        {
+            <div class="alert alert-danger">@_run.ErrorMessage</div>
+        }
+
+        <h4>Assignments (@_run.Assignments.Count)</h4>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover">
+                <thead><tr><th>Flight</th><th>Route</th><th>Departure UTC</th><th>Crew</th><th>Role</th><th>Cost</th><th>Flags</th><th>Source</th></tr></thead>
+                <tbody>
+                    @foreach (var a in _run.Assignments.OrderBy(a => a.Flight?.DepartureUtc))
+                    {
+                        <tr>
+                            <td>@a.Flight?.FlightNumber</td>
+                            <td>@a.Flight?.Origin → @a.Flight?.Destination</td>
+                            <td>@a.Flight?.DepartureUtc.ToString("MM-dd HH:mm")</td>
+                            <td>@a.CrewMember?.FullName</td>
+                            <td>@a.CrewMember?.Role</td>
+                            <td>$@a.AssignmentCost.ToString("N2")</td>
+                            <td>
+                                @if (a.IsOvertime) { <span class="badge bg-warning text-dark me-1">OT</span> }
+                                @if (a.IsDeadhead) { <span class="badge bg-info text-dark me-1">DH</span> }
+                            </td>
+                            <td>
+                                <span class="badge bg-@(a.Source == "quantum" ? "primary" : "secondary")">@a.Source</span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_run.RawSolverPayload))
+        {
+            <details class="mt-4">
+                <summary class="text-muted">Solver payload (quantum cluster details)</summary>
+                <pre class="bg-light p-3 small">@_run.RawSolverPayload</pre>
+            </details>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private RosterRun? _run;
+
+    protected override async Task OnInitializedAsync() => _run = await Roster.GetAsync(Id);
+}

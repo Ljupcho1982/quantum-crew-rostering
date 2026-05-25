@@ -1,0 +1,157 @@
+@page "/rostering/flights"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using blazor_project.Data
+@using blazor_project.Models.Domain
+@using Microsoft.EntityFrameworkCore
+@inject ApplicationDbContext Db
+
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col-md-8"><h1 class="h2">Flights</h1></div>
+        <div class="col-md-4 text-end">
+            <button class="btn btn-secondary me-2" @onclick="SeedDemo">Seed demo data</button>
+            <button class="btn btn-primary" @onclick="ShowNew">+ Add flight</button>
+        </div>
+    </div>
+
+    @if (_showForm)
+    {
+        <div class="card mb-4">
+            <div class="card-body">
+                <h5>@(_editing?.FlightId > 0 ? "Edit" : "New") flight</h5>
+                <EditForm Model="_editing" OnValidSubmit="Save" FormName="flight-form">
+                    <div class="row g-2">
+                        <div class="col"><label>Number</label><InputText class="form-control" @bind-Value="_editing!.FlightNumber" /></div>
+                        <div class="col"><label>Origin (IATA)</label><InputText class="form-control" @bind-Value="_editing.Origin" /></div>
+                        <div class="col"><label>Destination</label><InputText class="form-control" @bind-Value="_editing.Destination" /></div>
+                        <div class="col"><label>Aircraft</label><InputText class="form-control" @bind-Value="_editing.AircraftType" /></div>
+                    </div>
+                    <div class="row g-2 mt-2">
+                        <div class="col"><label>Departure (UTC)</label><InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="_editing.DepartureUtc" /></div>
+                        <div class="col"><label>Arrival (UTC)</label><InputDate Type="InputDateType.DateTimeLocal" class="form-control" @bind-Value="_editing.ArrivalUtc" /></div>
+                        <div class="col"><label>Required crew</label><InputNumber class="form-control" @bind-Value="_editing.RequiredCrew" /></div>
+                        <div class="col"><label>Base cost</label><InputNumber class="form-control" @bind-Value="_editing.BaseCost" /></div>
+                    </div>
+                    <div class="mt-3">
+                        <button type="submit" class="btn btn-primary">Save</button>
+                        <button type="button" class="btn btn-link" @onclick="Cancel">Cancel</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead><tr><th>Number</th><th>Route</th><th>Departure UTC</th><th>Arrival UTC</th><th>Aircraft</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var f in _flights)
+                {
+                    <tr>
+                        <td>@f.FlightNumber</td>
+                        <td>@f.Origin → @f.Destination</td>
+                        <td>@f.DepartureUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>@f.ArrivalUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>@f.AircraftType</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(f)">Edit</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => Delete(f)">Delete</button>
+                        </td>
+                    </tr>
+                }
+                @if (_flights.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-muted text-center py-4">No flights yet. Use "Seed demo data" to populate.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<Flight> _flights = new();
+    private Flight? _editing;
+    private bool _showForm;
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Reload() =>
+        _flights = await Db.Flights.Where(f => !f.IsDeleted).OrderBy(f => f.DepartureUtc).ToListAsync();
+
+    private void ShowNew()
+    {
+        _editing = new Flight
+        {
+            DepartureUtc = DateTime.UtcNow.Date.AddHours(8),
+            ArrivalUtc = DateTime.UtcNow.Date.AddHours(10),
+            RequiredCrew = 1,
+        };
+        _showForm = true;
+    }
+
+    private void Edit(Flight f)
+    {
+        _editing = f;
+        _showForm = true;
+    }
+
+    private void Cancel()
+    {
+        _editing = null;
+        _showForm = false;
+    }
+
+    private async Task Save()
+    {
+        if (_editing is null) return;
+        if (_editing.FlightId == 0) Db.Flights.Add(_editing);
+        await Db.SaveChangesAsync();
+        _showForm = false;
+        _editing = null;
+        await Reload();
+    }
+
+    private async Task Delete(Flight f)
+    {
+        f.IsDeleted = true;
+        await Db.SaveChangesAsync();
+        await Reload();
+    }
+
+    private async Task SeedDemo()
+    {
+        var bases = new[] { "JFK", "LAX", "ORD", "DFW", "ATL", "SEA" };
+        var aircraft = new[] { "B737", "A320", "B777", "A350" };
+        var rng = new Random(42);
+        var start = DateTime.UtcNow.Date.AddDays(1);
+
+        var batch = new List<Flight>();
+        for (int day = 0; day < 7; day++)
+        {
+            for (int n = 0; n < 30; n++)
+            {
+                var origin = bases[rng.Next(bases.Length)];
+                string dest;
+                do { dest = bases[rng.Next(bases.Length)]; } while (dest == origin);
+
+                var dep = start.AddDays(day).AddHours(6 + rng.Next(0, 16)).AddMinutes(rng.Next(0, 60));
+                var duration = TimeSpan.FromMinutes(90 + rng.Next(0, 360));
+                batch.Add(new Flight
+                {
+                    FlightNumber = $"QA{rng.Next(100, 999)}",
+                    Origin = origin,
+                    Destination = dest,
+                    DepartureUtc = dep,
+                    ArrivalUtc = dep.Add(duration),
+                    AircraftType = aircraft[rng.Next(aircraft.Length)],
+                    RequiredCrew = 1,
+                    BaseCost = 500m + rng.Next(0, 1500),
+                });
+            }
+        }
+        Db.Flights.AddRange(batch);
+        await Db.SaveChangesAsync();
+        await Reload();
+    }
+}

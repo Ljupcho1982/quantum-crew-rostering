@@ -10,12 +10,13 @@
 @inject IEmailSender<ApplicationUser> EmailSender
 @inject NavigationManager Navigation
 @inject ILogger<Register> Logger
+@inject IHostEnvironment HostEnv
 
 <div class="login-container">
     <div class="login-card">
         <div class="text-center mb-4">
             <h1 class="h3 mb-3 fw-bold">Create Account</h1>
-            <p class="text-muted">Join Customer Manager</p>
+            <p class="text-muted">Join Quantum Crew Rostering</p>
         </div>
 
         @if (Sent)
@@ -108,6 +109,16 @@
         if (!result.Succeeded)
         {
             ErrorMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+            return;
+        }
+
+        // Dev convenience: no SendGrid available, so skip the confirmation
+        // dance and auto-confirm the account, then bounce to /login.
+        if (HostEnv.IsDevelopment())
+        {
+            var token = await UserManager.GenerateEmailConfirmationTokenAsync(user);
+            await UserManager.ConfirmEmailAsync(user, token);
+            Navigation.NavigateTo("/login?registered=1", forceLoad: true);
             return;
         }
 

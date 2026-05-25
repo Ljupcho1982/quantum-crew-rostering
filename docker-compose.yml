@@ -11,5 +11,18 @@ services:
     volumes:
       - blazor-pgdata:/var/lib/postgresql/data
 
+  quantum:
+    build:
+      context: ./quantum_service
+      dockerfile: Dockerfile
+    container_name: blazor-quantum
+    environment:
+      IBM_QUANTUM_TOKEN: ${IBM_QUANTUM_TOKEN:-}
+      IBM_QUANTUM_BACKEND: ${IBM_QUANTUM_BACKEND:-}
+      QUANTUM_MODE: ${QUANTUM_MODE:-simulator}
+      LOG_LEVEL: INFO
+    ports:
+      - "8001:8001"
+
 volumes:
   blazor-pgdata:

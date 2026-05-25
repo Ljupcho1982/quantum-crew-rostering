@@ -1,7 +1,52 @@
-﻿@page "/"
+@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Quantum Crew Rostering</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="container py-5">
+    <div class="row align-items-center">
+        <div class="col-lg-7">
+            <h1 class="display-4 fw-bold">Quantum Crew Rostering</h1>
+            <p class="lead text-muted">
+                Hybrid classical + quantum optimization for airline crew assignment.
+                A greedy classical solver produces a feasible baseline; QAOA on
+                IBM&nbsp;Quantum hardware refines high-conflict clusters where greedy
+                struggles.
+            </p>
 
-Welcome to your new app.
+            <AuthorizeView>
+                <Authorized>
+                    <div class="mt-4">
+                        <a href="/rostering" class="btn btn-primary btn-lg me-2">
+                            <i class="fas fa-rocket me-2"></i>Run a roster
+                        </a>
+                        <a href="/rostering/flights" class="btn btn-outline-secondary btn-lg me-2">Flights</a>
+                        <a href="/rostering/crew" class="btn btn-outline-secondary btn-lg">Crew</a>
+                    </div>
+                </Authorized>
+                <NotAuthorized>
+                    <div class="mt-4">
+                        <a href="/register" class="btn btn-primary btn-lg me-2">Sign up</a>
+                        <a href="/login" class="btn btn-outline-secondary btn-lg">Sign in</a>
+                    </div>
+                    <p class="text-muted small mt-3">Create an account to start scheduling flights.</p>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+
+        <div class="col-lg-5 mt-4 mt-lg-0">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h5 class="card-title">How it works</h5>
+                    <ol class="mb-0">
+                        <li>Define your flight schedule and crew roster.</li>
+                        <li>The classical solver builds a feasible greedy baseline.</li>
+                        <li>Conflict clusters are encoded as QUBO problems.</li>
+                        <li>QAOA runs on a local simulator or real IBM&nbsp;Quantum hardware.</li>
+                        <li>Improvements are merged back; you see the cost delta.</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

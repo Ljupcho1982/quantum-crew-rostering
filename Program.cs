@@ -7,6 +7,7 @@ using blazor_project.Services;
 using blazor_project.Services.Auth;
 using blazor_project.Services.Customers;
 using blazor_project.Services.Interfaces;
+using blazor_project.Services.Rostering;
 using blazor_project.Validators;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -16,16 +17,30 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 // Connection string: prefer DATABASE_URL (Render's convention; postgres://user:pass@host:port/db)
-// fall back to ConnectionStrings:DefaultConnection (Npgsql-format).
+// fall back to ConnectionStrings:DefaultConnection. We accept either an Npgsql
+// connection string OR a SQLite one (recognized by "Data Source=" prefix);
+// the latter is handy for zero-install dev.
 var connectionString = BuildConnectionString(builder.Configuration);
+var useSqlite = connectionString.TrimStart().StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase);
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(connectionString));
+{
+    if (useSqlite)
+    {
+        options.UseSqlite(connectionString);
+    }
+    else
+    {
+        options.UseNpgsql(connectionString);
+    }
+});
 
 // Identity
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(opts =>
     {
-        opts.SignIn.RequireConfirmedEmail = true;
+        // In dev we skip email confirmation (SendGrid key is blank locally).
+        // Production keeps it on via appsettings.json override if desired.
+        opts.SignIn.RequireConfirmedEmail = !builder.Environment.IsDevelopment();
         opts.User.RequireUniqueEmail = true;
         opts.Password.RequiredLength = 6;
         opts.Password.RequireNonAlphanumeric = false;
@@ -57,6 +72,17 @@ builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<CustomerValidator>();
+
+// Quantum rostering: HttpClient -> Python microservice.
+var quantumBaseUrl = builder.Configuration["QuantumService:BaseUrl"]
+    ?? Environment.GetEnvironmentVariable("QUANTUM_SERVICE_URL")
+    ?? "http://localhost:8001";
+builder.Services.AddHttpClient<QuantumRosterClient>(c =>
+{
+    c.BaseAddress = new Uri(quantumBaseUrl);
+    c.Timeout = TimeSpan.FromMinutes(10); // QAOA on real hardware can be slow
+});
+builder.Services.AddScoped<IQuantumRosterService, QuantumRosterService>();
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
